@@ -16,6 +16,8 @@ python 저장분석.py → MongoDB ai_analysis 컬렉션 저장
     └── 저장 성공 직후 유튜브카드.generate_cards() 자동 호출
           → Youtube/{date}/ 폴더에 16:9 카드(.html+.png) 생성(try/except라 실패해도 저장
             자체는 안 막힘). 일간 쇼츠(9:16)는 2026-10-03부터 자동 생성 안 함(수동 --shorts만)
+    └── 이어서 인스타그램망각.run(date) 자동 호출
+          → 인스타그램(망각)/output/{date}/ 폴더에 today·m3·m6 캐러셀 생성(실패해도 저장은 안 막힘)
 
 python 주간분석.py  ← 아무 때나 실행 가능 (별도 흐름, 위 일간 분석과 무관)
     ├── FDR로 코스피/코스닥 주간(월~금) 변동률 계산
@@ -256,6 +258,12 @@ python 저장분석.py "분석결과/분석결과_2026-06-17.json"  # 파일 직
   생성하던 이미지 다시 생성해줘, 앞으로")으로 `저장분석.py`에서 해당 호출을 삭제했다.
   `generate_shorts_cards()` 함수와 `python 유튜브카드.py [date] --shorts` 수동 경로는 그대로
   남아 있다. 주간 쇼츠(`주간분석.py`)는 이 변경과 무관하게 계속 자동 생성.
+- **유튜브 카드 다음으로 `인스타그램망각.run(date)`를 자동 호출**(2026-11-10 도입, 사용자 요청).
+  today·m3·m6 캐러셀과 캡션, `validation.json`, `feed_preview.png`를 `instagram_manggak.json`의
+  `output_dir`/`{date}/`에 만든다(dry-run, 업로드 안 함). today 카드가 `분석결과_{date}.json`의
+  상승원인·테마를 쓰므로 `뉴스분석.py` 끝이 아니라 이 시점에서 실행한다(사용자 확인 후 결정).
+  `run()`이 비거래일·지수 미확정 시 던지는 `SystemExit`까지 잡아 경고만 출력한다. 같은 날짜로
+  `저장분석.py`를 다시 돌리면 카드를 덮어쓰되 `published` 상태인 편은 건너뛴다.
 
 ### 유튜브카드.py (2026-07-29 도입)
 ```bash

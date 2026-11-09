@@ -1,0 +1,19 @@
+{
+  "brand": "망각",
+  "display_name": "망각 | 잠깐 그 종목 지금 얼마예요?",
+  "instagram_handle": "manggak.invest",
+  "output_dir": "C:\\Users\\USER\\Desktop\\Claude\\인스타그램\\인스타그램(망각)\\output",
+  "allow_reconstructed_rank": true,
+  "font_dir": "C:\\Users\\USER\\Desktop\\Claude\\인스타그램\\인스타그램(망각)\\assets\\fonts",
+  "mascot_path": "C:\\Users\\USER\\Desktop\\Claude\\인스타그램\\인스타그램(망각)\\잠깐이.png",
+  "profile_bio": [
+    "까먹을까 봐 적어 뒀어요.",
+    "오늘 많이 오른 20종목과 그날의 뉴스",
+    "3개월, 6개월 뒤엔 얼마나 움직였을까요?",
+    "코스피·코스닥 수익률과 나란히 봐요."
+  ],
+  "publish": {
+    "enabled": false,
+    "account_username": "manggak.invest"
+  }
+}
