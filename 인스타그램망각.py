@@ -4,6 +4,7 @@
   python 인스타그램망각.py 2026-11-09            # dry-run: 미리보기 패키지 생성(기본)
   python 인스타그램망각.py 2026-11-09 --publish  # 운영 설정이 켜진 계정만 업로드 대기로 표시
   python 인스타그램망각.py 2026-11-09 --mark-published today  # 게시 확인 후 상태 기록
+  python 인스타그램망각.py 2026-11-14 --weekly   # 토요일 날짜: 그 주(월~금) weekly 카드 → 망각/2026-11-14/weekly/
 
 순위 집계 기준과 추적 시세 기준을 분리한다.
   순위: 분석결과/뉴스데이터_*.json rate (stock_data와 동일, KIS UN 종가 / 전일 KRX 종가)
@@ -42,7 +43,10 @@ STOCK_LEVEL_ISSUE = re.compile(r'\([0-9A-Z]{6}\) (거래정지|상장폐지|오�
 FLAT_EPSILON = 0.005
 
 RANK_SCOPE_REAL = 'KOSPI·KOSDAQ 보통주·우선주, 스팩·ETF 제외, KRX+NXT 거래대금 300억원 이상'
-RANK_SCOPE_BACKFILL = 'KRX 단독 근사 거래대금 300억원 이상, 현재 상장 종목으로 사후 재구성'
+RANK_SCOPE_WEEKLY = 'KOSPI·KOSDAQ 보통주·우선주, 스팩·ETF 제외, KRX+NXT 주간 거래대금 {amount}억원 이상'
+WEEKLY_THEMES = 6
+MATERIAL_MAX = 50
+RANK_SCOPE_BACKFILL ='KRX 단독 근사 거래대금 300억원 이상, 현재 상장 종목으로 사후 재구성'
 PRICE_BASIS = 'KRX 정규장 종가 · 누적은 수정종가(분할·병합 반영, 현금배당 제외)'
 NEWS_UNVERIFIED = '관련 뉴스 미확인'
 
@@ -203,7 +207,7 @@ def clean_reason(text):
     if DANGLING.search(line):
         hits = list(CONNECTIVE_AT.finditer(line))
         line = line[:hits[-1].end()] if hits else DANGLING.sub('', line).strip()
-    line = SOURCE_FRAGMENT.sub(r'\1', line)
+    line = shorten_line(SOURCE_FRAGMENT.sub(r'\1', line))
     for pattern, repl in ENDINGS:
         replaced = re.sub(pattern, repl, line)
         if replaced != line:
@@ -218,7 +222,23 @@ PAST_ENDINGS = [
     (r'강세를 보였다$', '강세'), (r'유입됐다$', '유입'), (r'경신했다$', '경신'), (r'마감했다$', '마감'),
     (r'발표했고$', '발표'),
 ]
-PAST_LINE_MAX = 72
+NEWS_LINE_MAX = 64  # 카드에서 뉴스 문구가 2줄 안에 드는 길이
+NEWS_LINE_MIN = 20
+NEWS_CUTS = [
+    (r'이어지는 가운데', '이어짐'), (r'한 가운데', ''), (r'된 가운데', ''), (r'된 데다', ''),
+    (r'겹치며', '겹침'), (r'더해지며', '더해짐'), (r'맞물리며', '맞물림'), (r'부각되며', '부각'),
+]
+
+
+def shorten_line(line):
+    '''길면 첫 쉼표, 연결 표현, 단어 경계 순으로 줄인다.'''
+    if len(line) > NEWS_LINE_MAX and ',' in line:
+        line = line.split(',')[0]
+    if len(line) <= NEWS_LINE_MAX:
+        return line
+    cuts = [line[:m.start()] + repl for pattern, repl in NEWS_CUTS for m in re.finditer(pattern, line)]
+    fits = [c for c in cuts if NEWS_LINE_MIN <= len(c) <= NEWS_LINE_MAX]
+    return max(fits, key=len) if fits else line[:NEWS_LINE_MAX - 1].rsplit(' ', 1)[0] + '…'
 
 
 def past_reason(text):
@@ -229,8 +249,7 @@ def past_reason(text):
     line = PAST_RATE.sub('', line)
     if PAST_INTRADAY.search(line):
         line = PAST_INTRADAY.sub(' 상승', line)
-    if len(line) > PAST_LINE_MAX and ',' in line:
-        line = line.split(',')[0]
+    line = shorten_line(line)
     for pattern, repl in PAST_ENDINGS:
         line = re.sub(pattern, repl, line)
     return line.strip() or None
@@ -399,6 +418,18 @@ class Sources:
             out[key] = {idx.strftime('%Y-%m-%d'): float(val) for idx, val in df['Close'].items()}
         return out
 
+    def weekly_doc(self, week):
+        return self.db['weekly_indices'].find_one({'_id': week}) or {}
+
+    def weekly_value(self, code, start, end):
+        """주간 거래대금(백만원): 주간분석과 같은 UN 일별 합계. NXT 미거래 종목은 J로 대체."""
+        lo, hi = start.replace('-', ''), end.replace('-', '')
+        for mrkt, label in (('UN', 'KIS UN 주간 합계'), ('J', 'KIS J 주간 합계')):
+            rows = [r for r in self.daily(code, mrkt, end, '1')['rows'] if lo <= r['stck_bsop_date'] <= hi]
+            if rows and rows[-1]['stck_bsop_date'] == hi:
+                return sum(float(r['acml_tr_pbmn']) for r in rows) / 1_000_000, label
+        return None, None
+
     def stored_indices(self, date_str):
         doc = self.db['stock_data'].find_one({'_id': date_str}, {'indices': 1, 'rate': {'$slice': 20}, 'backfilled': 1})
         return doc or {}
@@ -490,9 +521,28 @@ def build_today(date_str, src, series, issues):
         'post_type': 'today', 'date': date_str, 'rank_scope': RANK_SCOPE_REAL,
         'rank_basis': 'KIS UN 종가(KRX+NXT), 등락률 기준선은 전일 KRX 종가',
         'rows': rows, 'themes': themes, 'source_kind': '저장본',
+        'theme_board': theme_board(day['analysis'].get('테마') or [], raw),
         'indices': today_indices(date_str, src, series, issues),
         'source_paths': [day['news_path'], day['analysis_path']],
     }
+
+
+THEME_STOCK = re.compile(r'([^,()]+)\(([+\-−]?\d+(?:\.\d+)?)%\)')
+
+
+def theme_board(themes, raw, limit=6, top=3):
+    """테마별 등락률 상위 종목. 소수 둘째 자리 표기를 위해 등락률은 뉴스데이터 원값을 우선한다."""
+    rates = {s['name']: s['changeRate'] for key in ('vol', 'rate') for s in raw.get(key) or []}
+    board = []
+    for t in themes[:limit]:
+        stocks = []
+        for name, rate in THEME_STOCK.findall(t.get('주요종목') or ''):
+            name = name.strip()
+            stocks.append({'name': name, 'change_rate': rates.get(name, float(rate.replace('−', '-')))})
+        stocks.sort(key=lambda s: -s['change_rate'])
+        if stocks:
+            board.append({'theme': t['테마'], 'material': t.get('피드재료') or t.get('핵심재료') or '', 'stocks': stocks[:top]})
+    return board
 
 
 def pick_themes(themes, rows):
@@ -513,6 +563,108 @@ def pick_themes(themes, rows):
                                'members': [m['name'] for m in members], 'basis': '카테고리'})
     picked.sort(key=lambda x: -len(x['members']))
     return picked[:3]
+
+
+def week_of_saturday(sat_str):
+    """토요일 날짜 → (주차 키, 월요일, 금요일). 주차 키는 주간분석.week_key와 같은 규칙(달력 연도 + ISO 주차)."""
+    sat = datetime.strptime(sat_str, '%Y-%m-%d')
+    if sat.weekday() != 5:
+        raise SystemExit(f'{sat_str}은 토요일이 아닙니다. weekly 카드는 그 주 토요일 날짜로 만듭니다.')
+    monday = sat - timedelta(days=5)
+    return f'{monday.year}-W{monday.isocalendar()[1]}', monday.strftime('%Y-%m-%d'), (sat - timedelta(days=1)).strftime('%Y-%m-%d')
+
+
+def weekly_analysis_path(week):
+    return os.path.join(ANALYSIS_DIR, f'주간분석결과_{week}.json')
+
+
+def check_weekly_analysis(analysis, top_names, issues):
+    """Claude가 쓴 주간분석결과가 일간 테마 규칙(DATA_PIPELINE.md)과 카드 요구를 지키는지 본다."""
+    themes = analysis.get('테마') or []
+    if len(themes) != WEEKLY_THEMES:
+        issues.append(f'주간 테마 {len(themes)}개(필요 {WEEKLY_THEMES}개)')
+    for t in themes:
+        if len(t.get('테마') or '') > 15:
+            issues.append(f'테마명 15자 초과: {t.get("테마")}')
+        if len(t.get('핵심재료') or '') > MATERIAL_MAX:
+            issues.append(f'핵심재료 {MATERIAL_MAX}자 초과: {t.get("테마")}')
+        if not THEME_STOCK.findall(t.get('주요종목') or ''):
+            issues.append(f'주요종목 형식 오류: {t.get("테마")}')
+    written = {x.get('종목명') for x in analysis.get('등락률') or [] if x.get('상승원인')}
+    missing = [n for n in top_names if n not in written]
+    if missing:
+        issues.append('주간 상승원인 없음: ' + ', '.join(missing))
+
+
+def weekly_indices(doc, series, monday, last_day, issues):
+    """표지용 주간 지수. weekly_indices 값을 Naver 지수 종가·직전 주 종가로 다시 계산해 대조한다."""
+    out = {}
+    for key, name in (('kospi', '코스피'), ('kosdaq', '코스닥')):
+        item = doc.get(key) or {}
+        close, rate = item.get('close'), item.get('changeRate')
+        closes = series[key]
+        prev = [d for d in closes if d < monday]
+        live = closes.get(last_day)
+        live_rate = (live / closes[prev[-1]] - 1) * 100 if live is not None and prev else None
+        if close is None or rate is None or live is None or abs(close - live) > 0.005 or abs(rate - live_rate) > 0.005:
+            issues.append(f'{name} 주간 지수 불일치: weekly_indices {close}({rate}), Naver {live}({live_rate})')
+        out[key] = {'name': name, 'close': close, 'change_rate': rate}
+    return out
+
+
+def build_weekly(sat_str, src, series, issues):
+    week, monday, friday = week_of_saturday(sat_str)
+    doc = src.weekly_doc(week)
+    path = weekly_analysis_path(week)
+    if not doc.get('rate'):
+        issues.append(f'weekly_indices {week} 등락률 없음 — python 주간분석.py 먼저 실행')
+        return None
+    if not os.path.exists(path):
+        issues.append(f'{path} 없음 — 주간 테마·상승원인을 먼저 작성')
+        return None
+    last_day = doc.get('lastTradingDate')
+    if not last_day or not monday <= last_day <= friday:
+        issues.append(f'{week} 마지막 거래일 {last_day}가 {monday}~{friday} 밖')
+        return None
+    days = [d for d in sorted(series['kospi']) if monday <= d <= friday]
+    analysis = load_json(path).get('analysis') or {}
+    rate = doc['rate'][:TOP_N]
+    check_weekly_analysis(analysis, [s['name'] for s in rate], issues)
+    vol_map = {v['code']: v for v in doc.get('vol') or []}
+    reasons = {x['종목명']: x for x in analysis.get('등락률') or []}
+    rows = []
+    for s in rate:
+        code, name = str(s['code']), s['name']
+        value, value_source = s.get('tradingVolume'), 'weekly_indices rate'
+        if value is None and code in vol_map:
+            value, value_source = vol_map[code].get('tradingVolume'), 'weekly_indices vol'
+        if value is None:
+            value, value_source = src.weekly_value(code, monday, last_day)
+        if value is None:
+            issues.append(f'{name}({code}) 주간 거래대금 조회 실패')
+        reason = (reasons.get(name) or {}).get('상승원인')
+        rows.append({
+            'rank': s['rank'], 'code': code, 'name': name, 'market': src.market_of(code),
+            'change_rate': s['changeRate'], 'close_ranked': s['price'],
+            'trading_value_million': value, 'trading_value_source': value_source,
+            'category': (reasons.get(name) or {}).get('카테고리') or s.get('카테고리'), 'reason_source': reason,
+            'news_line': shorten_line(reason.strip().rstrip('.')) if reason else NEWS_UNVERIFIED,
+            'news_kind': None,  # 주중 상한가 표시는 쓰지 않음(2026-11-16 사용자 결정 — 주간에는 불필요)
+            'evidence': [],
+        })
+    span = f'{fmt_date(monday)}–{fmt_date(last_day)[5:]}'
+    side = f'{monday[5:].replace("-", ".")}–{last_day[5:].replace("-", ".")} 주간'
+    return {
+        'post_type': 'weekly', 'series': 'weekly', 'date': sat_str, 'week': week,
+        'week_start': monday, 'last_trading_date': last_day, 'trading_days': days,
+        'rank_scope': RANK_SCOPE_WEEKLY.format(amount=300 * len(days)),
+        'rank_basis': 'KIS UN 주간 거래대금 합계, 등락률은 직전 주 마지막 KRX 종가 대비 이번 주 마지막 UN 종가',
+        'labels': {'cover_date': span, 'heading': '이번 주 등락률 상위 20', 'side': side},
+        'rows': rows, 'themes': pick_themes(analysis.get('테마') or [], rows), 'source_kind': '주간분석',
+        'theme_board': theme_board(analysis.get('테마') or [], doc),
+        'indices': weekly_indices(doc, series, monday, last_day, issues),
+        'source_paths': [f'MongoDB weekly_indices/{week}', path],
+    }
 
 
 def build_past(date_str, months, src, series, trading_days, issues):
@@ -668,10 +820,34 @@ h1.q{font-size:96px}
 .median .sm{font-size:30px;font-weight:500;color:var(--muted);margin-top:6px}
 .median .big{font-size:92px;font-weight:800;line-height:1.1}
 .basis{font-size:28px;font-weight:500;color:var(--muted);line-height:1.36;padding:16px 0}
+
+.grid6{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:20px;padding:4px 0 22px}
+.tb{min-height:0;display:flex;flex-direction:column;border:2px solid var(--rule);border-radius:16px;padding:0 16px 8px;overflow:hidden;background:#fff}
+.tb-n{height:92px;flex:none;display:flex;align-items:center;justify-content:center;text-align:center;font-size:34px;font-weight:800;line-height:1.16;border-bottom:2px solid var(--series)}
+.tb-m{flex:none;padding:12px 0;font-size:28px;font-weight:500;color:var(--body);line-height:1.28;text-align:center;overflow-wrap:anywhere;text-wrap:balance;border-bottom:1px solid var(--rule)}
+.tb-s{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center}
+.tb-name{font-size:25px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
+.tb-r{font-size:22px;font-weight:700;line-height:1.2}
+
+.cta{background:var(--logo-bg,#fbe9d8);color:#1d1b19}
+.cta .top{border-bottom-color:#1d1b19}
+.cta .mark{visibility:hidden}
+.cta .note{color:#8a5a12}
+.cta .page,.cta .foot{color:#7a6c5e}
+.cta .foot{border-top-color:#e2cdb8}
+.cta-body{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.logo{width:660px;display:block}
+.cta-h{font-size:66px;font-weight:800;line-height:1.26;margin-top:28px}
+.cta-h em{font-style:normal;color:#e0a100}
+.cta-list{width:100%;margin-top:52px;border-top:1px solid #e2cdb8}
+.cta-list>div{display:flex;align-items:baseline;gap:28px;padding:24px 8px;border-bottom:1px solid #e2cdb8;text-align:left}
+.cta-list>div>b{width:150px;flex:none;font-size:38px;font-weight:800}
+.cta-list>div>span{font-size:32px;font-weight:500;color:#4a4038;line-height:1.36}
 """
 
 
-BRAND = {'mascot': None, 'face': None, 'font_css': ''}
+BRAND = {'mascot': None, 'face': None, 'font_css': '', 'logo': None, 'logo_bg': None}
+LOGO_CROP = (130, 20, 1250, 960)  # 1254×1254 원본에서 글자와 흩어지는 입자만 남긴다
 FONT_WEIGHTS = {400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold', 800: 'ExtraBold'}
 FONT_READY_JS = """() => Promise.all([400,500,600,700,800].map(w => document.fonts.load(w + ' 40px P')))
   .then(() => document.fonts.ready).then(() => [400,500,600,700,800].every(w => document.fonts.check(w + ' 40px P')))"""
@@ -726,10 +902,32 @@ def _load_fonts(config):
     return ''.join(faces)
 
 
+def _cut_logo(crop):
+    '''크림색 바탕을 투명하게 걷어 낸 로고와 그 바탕색을 돌려준다.
+    바탕색(가장자리 중앙값)을 알고 있으므로 픽셀마다 p = a·fg + (1−a)·bg 를 풀어 알파를 구한다.'''
+    import numpy as np
+    from PIL import Image
+    px = np.asarray(crop, dtype=np.float32)
+    edge = np.concatenate([px[0], px[-1], px[:, 0], px[:, -1]])
+    bg = np.median(edge, axis=0)
+    alpha = np.clip(((bg - px) / np.maximum(bg, 1)).max(axis=2), 0, 1)
+    alpha = np.clip((alpha - 0.06) / 0.94, 0, 1)  # 종이 결 잡티 제거
+    a = np.maximum(alpha, 1e-3)[..., None]
+    fg = np.clip((px - (1 - a) * bg) / a, 0, 255)
+    rgba = np.dstack([fg, alpha * 255]).astype(np.uint8)
+    return '#%02x%02x%02x' % tuple(int(round(v)) for v in bg), _data_uri(Image.fromarray(rgba, 'RGBA'))
+
+
 def prepare_brand(config):
     """글꼴과 프로필 미리보기용 얼굴 이미지를 읽는다. 카드 본문에는 마스코트를 쓰지 않는다."""
     from PIL import Image
     BRAND['font_css'] = _load_fonts(config)
+    logo = config.get('logo_path')
+    if logo and os.path.exists(logo):
+        im = Image.open(logo).convert('RGB')
+        BRAND['logo_bg'], BRAND['logo'] = _cut_logo(im.crop(LOGO_CROP))
+    else:
+        print(f'[경고] 로고 파일 없음: {logo} — 오늘 편 CTA 장을 생략합니다')
     path = config.get('mascot_path')
     if not path or not os.path.exists(path):
         print(f'[경고] 마스코트 파일 없음: {path}')
@@ -746,10 +944,29 @@ def _foot(handle):
     return f'<div class="foot"><span>@{esc(handle)}</span><span>투자 권유가 아닌 기록이에요</span></div>'
 
 
-def _doc(series, inner, handle, cover=False):
-    cls = f'slide s-{series}' + (' cover' if cover else '')
+def _doc(series, inner, handle, cover=False, extra=''):
+    cls = f'slide s-{series}' + (' cover' if cover else '') + (f' {extra}' if extra else '')
+    style = f' style="--logo-bg:{BRAND["logo_bg"]}"' if extra == 'cta' and BRAND['logo_bg'] else ''
     return (f'<!DOCTYPE html><html><head><meta charset="utf-8"><style>{CSS}</style></head><body>'
-            f'<div class="{cls}">{inner}{_foot(handle)}</div></body></html>')
+            f'<div class="{cls}"{style}>{inner}{_foot(handle)}</div></body></html>')
+
+
+CTA_SERIES = set()  # 보류(2026-11-11). 마지막 CTA 장을 붙일 시리즈: 'today', 'm3', 'm6'
+
+
+def has_cta(series):
+    return series in CTA_SERIES and bool(BRAND['logo'])
+
+
+def cta_slide(series, n, total, handle):
+    '''today·m3·m6 공통 마지막 장: 로고와 저장·팔로우 안내. 문구는 시리즈와 무관하게 같다.'''
+    body = (f'<div class="cta-body"><img class="logo" src="{BRAND["logo"]}" alt="망각">'
+            '<div class="cta-h">까먹을까 봐<br><em>적어 뒀어요</em></div>'
+            '<div class="cta-list">'
+            '<div><b>저장</b><span>나중에 다시 꺼내 보기 쉬워요</span></div>'
+            '<div><b>팔로우</b><span>거래일마다 오늘의 상위 20과<br>3·6개월 뒤 결과를 올려요</span></div>'
+            '</div></div>')
+    return _doc(series, _top(n, total, '까먹기 전에 저장해 두세요') + body, handle, extra='cta')
 
 
 def _no_break_dot(text):
@@ -767,16 +984,29 @@ def esc(v):
 
 
 def today_slides(post, handle):
-    rows, date_str, series, total = post['rows'], post['date'], 'today', 6
+    """today 6장. weekly 도 같은 양식이라 post['labels']로 날짜·제목 문구만 바꿔 쓴다."""
+    rows, date_str, series = post['rows'], post['date'], post.get('series', 'today')
+    closed = f'{fmt_date(date_str)} 마감'
+    labels = post.get('labels') or {'cover_date': closed, 'heading': '오늘의 등락률 상위 20', 'side': closed}
+    total = 7 if has_cta(series) else 6
     halves = ''.join(
         f'<div><div class="n">{esc(i["name"])}</div>'
         f'<div class="v">{esc(fmt_index(i["close"]) if i["close"] is not None else "—")}</div>'
         f'<div class="r {tone(i["change_rate"])}">{esc(fmt_pct(i["change_rate"]))}</div></div>'
         for i in post['indices'].values())
     slides = [_doc(series, _top(1, total, '까먹을까 봐 적어 뒀어요')
-                   + f'<div class="head"><div class="date">{esc(fmt_date(date_str))} 마감</div><h1>오늘의 등락률 상위 20</h1></div>'
+                   + f'<div class="head"><div class="date">{esc(labels["cover_date"])}</div><h1>{esc(labels["heading"])}</h1></div>'
                    + f'<div class="idx">{halves}</div><div class="scope">집계 범위: {_no_break_dot(post["rank_scope"])}</div>',
                    handle, cover=True)]
+    cards = ''
+    for t in post['theme_board']:
+        stocks = ''.join(
+            f'<div class="tb-s"><div class="tb-name">{esc(s["name"])}</div>'
+            f'<div class="tb-r {tone(s["change_rate"])}">{esc(fmt_pct(s["change_rate"]))}</div></div>'
+            for s in t['stocks'])
+        cards += f'<div class="tb" data-check="row"><div class="tb-n"><span>{esc(t["theme"])}</span></div><div class="tb-m">{esc(t["material"])}</div>{stocks}</div>'
+    slides.append(_doc(series, _top(2, total) + _title('핫한 테마', labels['side'])
+                       + f'<div class="grid6">{cards}</div>', handle))
     for i in range(4):
         chunk = rows[i * PER_SLIDE:(i + 1) * PER_SLIDE]
         items = ''
@@ -787,18 +1017,10 @@ def today_slides(post, handle):
                       f'<span class="rate {tone(r["change_rate"])}">{esc(fmt_pct(r["change_rate"]))}</span></div>'
                       f'<div class="meta">{esc(r["market"] or "—")} · 거래대금 {esc(fmt_eok(r["trading_value_million"]))}</div>'
                       f'<div class="news">{kind}<span>{esc(r["news_line"])}</span></div></div></div>')
-        slides.append(_doc(series, _top(i + 2, total) + _title(f'{chunk[0]["rank"]}–{chunk[-1]["rank"]}위', f'{fmt_date(date_str)} 마감')
+        slides.append(_doc(series, _top(i + 3, total) + _title(f'{chunk[0]["rank"]}–{chunk[-1]["rank"]}위', labels['side'])
                            + f'<div class="rows">{items}</div>', handle))
-    blocks = ''
-    for n, t in enumerate(post['themes'], start=1):
-        blocks += (f'<div class="theme" data-check="row"><div class="no">{n:02d}</div><div class="main">'
-                   f'<div class="tn">{esc(t["theme"])}</div><div class="tm">{esc(t["material"])}</div>'
-                   f'<div class="ts">{esc(" · ".join(t["members"]))}</div></div></div>')
-    if not blocks:
-        blocks = f'<div class="theme"><div class="main"><div class="tn">{NEWS_UNVERIFIED}</div></div></div>'
-    slides.append(_doc(series, _top(6, total) + _title('겹쳐서 보인 재료')
-                       + '<div class="lead">TOP 20 안에서 2종목 이상 확인된 내용</div>'
-                       + f'<div class="themes">{blocks}</div>', handle))
+    if has_cta(series):
+        slides.append(cta_slide(series, total, total, handle))
     return slides
 
 
@@ -811,7 +1033,8 @@ def market_headline(months, kospi, kosdaq):
 
 def past_slides(post, handle):
     months, rows, s = post['months'], post['rows'], post['summary']
-    badge, total, series = f'{months}개월 전', 6, f'm{months}'
+    badge, series = f'{months}개월 전', f'm{months}'
+    total = 7 if has_cta(series) else 6
     span = f'{fmt_date(post["base_date"])} → {fmt_date(post["current_date"])}'
     counts_line = f'상승 {s["up"]}' + (f' · 보합 {s["flat"]}' if s['flat'] else '') + f' · 하락 {s["down"]}' + (f' · 제외 {s["excluded"]}' if s['excluded'] else '')
     halves = (f'<div><div class="n">그날 상승률 중간값</div><div class="v {tone(s["base_median"])}">{esc(fmt_pct(s["base_median"]))}</div>'
@@ -846,7 +1069,12 @@ def past_slides(post, handle):
             shown = r['name'] if not r['current_name'] or r['current_name'] == r['name'] else f'{r["name"]}→{r["current_name"]}'
             market = (r['market'] or '—') + (' · 수정종가' if r['capital_change'] else '')
             today = f'{fmt_signed_won(r["today_change"])}({fmt_pct(r["today_rate"])})'
-            miss = f'<div class="miss">{esc(r["missing_reason"])}</div>' if r['missing_reason'] else ''
+            miss = ''
+            if r['missing_reason'] and r['today_change'] is None:
+                # 오늘 시세가 없으면(거래정지·상장폐지 등) 별도 줄 대신 '오늘' 칸에 짧게 표시 — 줄이 늘어 칸이 넘치는 것 방지
+                today = r['missing_reason'].split('(')[0]
+            elif r['missing_reason']:
+                miss = f'<div class="miss">{esc(r["missing_reason"])}</div>'
             items += (f'<div class="row" data-check="row"><div class="rank">{r["rank"]}</div><div class="main">'
                       f'<div class="l1"><span class="who"><span class="name">{esc(shown)}</span><span class="mk">{esc(market)}</span></span>'
                       f'<span class="rate {tone(r["period_return"])}">{esc(fmt_pct(r["period_return"]))}</span></div>'
@@ -856,6 +1084,8 @@ def past_slides(post, handle):
                       f'<div class="news"><span class="kind">그때 뉴스</span><span>{esc(r["news_line"] or NEWS_UNVERIFIED)}</span></div></div></div>')
         slides.append(_doc(series, _top(i + 3, total, badge) + _title(f'그날 {chunk[0]["rank"]}–{chunk[-1]["rank"]}위', '오른쪽 숫자는 기간 누적')
                            + f'<div class="rows">{items}</div>', handle))
+    if has_cta(series):
+        slides.append(cta_slide(series, total, total, handle))
     return slides
 
 
@@ -875,6 +1105,9 @@ def render(slides, out_dir):
               document.querySelectorAll('[data-check]').forEach((e,i)=>{ if(e.scrollHeight>e.clientHeight+1) out.push('row'+i); });
               document.querySelectorAll('.l1,.split,.top,.title').forEach((e,i)=>{ if(e.scrollWidth>e.clientWidth+1) out.push('r1-'+i); });
               document.querySelectorAll('.head>*').forEach((e,i)=>{ if(e.getBoundingClientRect().width>936.5) out.push('head-'+i); });
+              const lines = e => { const s=getComputedStyle(e); return Math.round((e.clientHeight-parseFloat(s.paddingTop)-parseFloat(s.paddingBottom))/parseFloat(s.lineHeight)); };
+              document.querySelectorAll('.tb-m').forEach((e,i)=>{ if(lines(e)>3) out.push('material-'+i); });
+              document.querySelectorAll('.tb-name').forEach((e,i)=>{ if(lines(e)>1) out.push('name-'+i); });
               return out; }""")
             if not fonts_ok:
                 bad.append('font')
@@ -906,6 +1139,25 @@ def today_caption(post):
     if sources:
         lines.append('뉴스 출처: ' + ' / '.join(sources))
     lines += ['', '3개월 뒤에 다시 꺼내 볼게요. 저장해 두세요.', '투자 권유가 아닌 기록이에요.', '', TAGS_TODAY]
+    return '\n'.join(lines)
+
+
+TAGS_WEEKLY = '#주간증시 #주간등락률 #이번주특징주 #특징주 #급등주 #상한가 #시황 #코스피 #코스닥 #국내주식 #주식 #주식기록 #망각 #잠깐이'
+
+
+def weekly_caption(post):
+    rows = post['rows']
+    kospi, kosdaq = post['indices']['kospi'], post['indices']['kosdaq']
+    span = f'{fmt_date_short(post["week_start"])}~{fmt_date_short(post["last_trading_date"])}'
+    lines = [f'{span} 한 주 기록이에요. 까먹기 전에 적어 뒀어요.', '']
+    lines.append(f'코스피는 {fmt_index(kospi["close"])}({fmt_pct(kospi["change_rate"])}), '
+                 f'코스닥은 {fmt_index(kosdaq["close"])}({fmt_pct(kosdaq["change_rate"])})로 한 주를 마쳤어요.')
+    lines.append('이번 주 많이 오른 종목은 ' + ', '.join(f'{r["name"]} {fmt_pct(r["change_rate"])}' for r in rows[:3]) + '였어요.')
+    if post['themes']:
+        lines += ['', '여러 종목에서 겹쳐 보인 이야기예요.']
+        lines += [f'· {t["theme"]}: {t["material"]} ({", ".join(t["members"])})' for t in post['themes']]
+    lines += ['', f'집계 범위: {post["rank_scope"]}', '등락률은 직전 주 마지막 종가 대비예요.',
+              '', '다음 주에도 적어 둘게요. 저장해 두세요.', '투자 권유가 아닌 기록이에요.', '', TAGS_WEEKLY]
     return '\n'.join(lines)
 
 
@@ -951,11 +1203,12 @@ def check_numbers(slides, caption, post):
     """표시 문자열이 이미지 원본 HTML과 캡션에 같은 값으로 들어갔는지 대조한다."""
     text = html.unescape(re.sub(r'<[^>]+>', ' ', ' '.join(slides)))
     errors = []
+    same_day = post['post_type'] in ('today', 'weekly')
     for r in post['rows']:
-        expected = [fmt_pct(r['change_rate'])] if post['post_type'] == 'today' else [
+        expected = [fmt_pct(r['change_rate'])] if same_day else [
             fmt_pct(r['base_change_rate']), fmt_pct(r['period_return']), fmt_won(r['base_close']), fmt_won(r['current_close'])]
         errors += [f'{r["name"]} 이미지에 {v} 없음' for v in expected if v != '—' and v not in text]
-    if post['post_type'] == 'today':
+    if same_day:
         for i in post['indices'].values():
             if i['close'] is None or fmt_index(i['close']) not in text or fmt_pct(i['change_rate']) not in text:
                 errors.append(f'{i["name"]} 표지 지수 불일치')
@@ -1059,6 +1312,51 @@ def run(date_str):
     return report
 
 
+def run_weekly(sat_str):
+    """토요일 날짜 폴더에 weekly 6장. 일간 run()과 같은 검증·상태 기록을 쓰고, validation.json에는 weekly 칸만 갱신한다."""
+    config = load_json(CONFIG_PATH)
+    account = config['publish'].get('account_username') or config['instagram_handle']
+    prepare_brand(config)
+    state = load_state()
+    out_root = os.path.join(OUTPUT_ROOT, sat_str)
+    key = state_key(account, sat_str, 'weekly')
+    report_path = os.path.join(out_root, 'validation.json')
+    report = load_json(report_path) if os.path.exists(report_path) else {
+        'date': sat_str, 'mode': 'dry-run', 'config_ok': check_config(config), 'posts': {}}
+    if state.get(key, {}).get('status') == 'published':
+        report['posts']['weekly'] = {'status': 'skipped_published'}
+        return report
+    _, monday, friday = week_of_saturday(sat_str)
+    src = Sources()
+    issues = []
+    try:
+        series = src.index_series(friday, days=40)
+        post = build_weekly(sat_str, src, series, issues)
+    finally:
+        src.close()
+    if post is None:
+        report['posts']['weekly'] = {'status': REVIEW, 'issues': issues}
+        state[key] = {'status': REVIEW}
+    else:
+        slides, caption = today_slides(post, account), weekly_caption(post)
+        out_dir = os.path.join(out_root, 'weekly')
+        os.makedirs(out_dir, exist_ok=True)
+        overflow = render(slides, out_dir)
+        with open(os.path.join(out_dir, 'caption.txt'), 'w', encoding='utf-8') as f:
+            f.write(caption)
+        write_json(os.path.join(out_dir, 'data.json'), post)
+        review = issues + [f'레이아웃 넘침 {o}' for o in overflow] + check_numbers(slides, caption, post)
+        status = REVIEW if [m for m in review if not STOCK_LEVEL_ISSUE.search(m)] else READY
+        report['posts']['weekly'] = {'status': status, 'week': post['week'], 'source_paths': post['source_paths'],
+                                     'rank_scope': post['rank_scope'], 'rank_basis': post['rank_basis'], 'issues': review}
+        state[key] = {'status': status}
+    print(f"weekly: {report['posts']['weekly']['status']} ({len(report['posts']['weekly'].get('issues', []))}건)")
+    os.makedirs(out_root, exist_ok=True)
+    write_json(report_path, report)
+    save_state(state)
+    return report
+
+
 def feed_preview(out_root, config, report):
     """게시 순서(오늘→3개월→6개월)대로 올렸을 때의 프로필 격자. 최신 게시물이 왼쪽에 온다."""
     from PIL import Image
@@ -1142,8 +1440,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('date')
     parser.add_argument('--publish', action='store_true')
-    parser.add_argument('--mark-published', choices=list(POSTS))
+    parser.add_argument('--mark-published', choices=list(POSTS) + ['weekly'])
+    parser.add_argument('--weekly', action='store_true', help='토요일 날짜로 그 주 weekly 카드 생성')
     args = parser.parse_args()
+    if args.weekly:
+        run_weekly(args.date)
+        return 0
     if args.mark_published:
         return mark_published(args.date, args.mark_published)
     if args.publish:

@@ -4,7 +4,8 @@ import { PieChart } from './PieChart';
 
 const MAX_THEMES = 6;
 
-function ThemeTable({ themes }) {
+// 주간뷰도 같은 표를 쓴다(2026-11-16) — weekly_indices.analysis.테마(python 주간분석.py --save가 저장).
+export function ThemeTable({ themes }) {
   if (!themes || themes.length === 0) return null;
   const shown = themes.slice(0, MAX_THEMES);
   return (

@@ -3,6 +3,9 @@
 + MongoDB 저장 스크립트
 사용법: python 주간분석.py
        (아무 때나 실행 가능. 가장 최근 1주일치만 다시 계산해 weekly_indices에 upsert한다)
+       python 주간분석.py --save 2026-W46
+       (Claude가 분석결과/주간분석결과_2026-W46.json을 쓴 뒤 실행 — weekly_indices.analysis 저장 →
+        웹앱 주간뷰 "핫한 테마" 표 + 망각 weekly 카드 생성, 2026-11-16)
 결과:
   - MongoDB weekly_indices 컬렉션에 해당 주차 1건
     {kospi, kosdaq: {close, change, changeRate}, vol, rate: [...50개], lastTradingDate,
@@ -269,6 +272,8 @@ def build_weekly_vol_rate_from_enriched(enriched, prev_ranks, rate_min_amount_mi
         'changeRate': s['changeRate'],
         'isUpperLimit': s['isUpperLimit'],
         'volume': s['volume'],
+        # 망각 weekly 카드가 종목별 주간 거래대금(백만원)을 보여 주려고 저장(2026-11-16). 웹앱 표는 안 씀.
+        'tradingVolume': s['tradingVolume'],
     } for i, s in enumerate(rate_sorted)]
     return vol, rate
 
@@ -524,6 +529,44 @@ def save_to_mongodb(week, entry):
     print(f'MongoDB 저장 완료: weekly_indices/{week}')
 
 
+def save_weekly_analysis(week):
+    """Claude가 쓴 분석결과/주간분석결과_{week}.json을 weekly_indices/{week}.analysis에 저장하고 망각 weekly
+    카드까지 만든다(2026-11-16, 사용자 요청 — "웹앱에서도 뉴스분석처럼 핫한 테마 6개"). 일간의
+    `python 저장분석.py`(ai_analysis 저장 → 카드)와 같은 자리. 웹앱은 ?week= 응답의 analysis.테마를 핫한 테마 표로 그린다.
+    규칙 위반(테마 개수·글자 수·상승원인 누락)이 있으면 저장하지 않는다."""
+    import 인스타그램망각
+    path = 인스타그램망각.weekly_analysis_path(week)
+    if not os.path.exists(path):
+        print(f'[오류] {path} 없음 — 주간 테마·상승원인을 먼저 작성하세요.')
+        return False
+    client = MongoClient(MONGODB_URI)
+    col = client.get_default_database()['weekly_indices']
+    doc = col.find_one({'_id': week}) or {}
+    if not doc.get('rate') or not doc.get('lastTradingDate'):
+        client.close()
+        print(f'[오류] weekly_indices/{week}에 등락률이 없습니다 — python 주간분석.py 먼저 실행하세요.')
+        return False
+    analysis = 인스타그램망각.load_json(path).get('analysis') or {}
+    issues = []
+    인스타그램망각.check_weekly_analysis(analysis, [s['name'] for s in doc['rate'][:인스타그램망각.TOP_N]], issues)
+    if issues:
+        client.close()
+        print('[거부] 주간분석결과 규칙 위반 — 고친 뒤 다시 실행하세요:\n  ' + '\n  '.join(issues))
+        return False
+    col.update_one({'_id': week}, {'$set': {'analysis': {'테마': analysis['테마'], '등락률': analysis['등락률']}}})
+    client.close()
+    print(f'MongoDB 저장 완료: weekly_indices/{week}.analysis (테마 {len(analysis["테마"])}개)')
+
+    last = datetime.strptime(doc['lastTradingDate'], '%Y-%m-%d').date()
+    saturday = (monday_of(last) + timedelta(days=5)).strftime('%Y-%m-%d')
+    try:
+        report = 인스타그램망각.run_weekly(saturday)
+        print(f"망각 weekly 카드: {report['posts']['weekly']['status']} — {os.path.join(인스타그램망각.OUTPUT_ROOT, saturday, 'weekly')}")
+    except (Exception, SystemExit) as e:
+        print(f'경고: 망각 weekly 카드 생성 실패({e}) — MongoDB 저장은 정상 완료됨.')
+    return True
+
+
 def main():
     print('코스피·코스닥 이번 주(월~금) 변동률 계산 중...')
     kospi  = weekly_change('KS11')
@@ -598,6 +641,15 @@ def main():
 
     print('웹앱 달력의 이번 주 주차(W##) 칸에 반영됩니다.')
 
+    # 망각 weekly 카드(2026-11-16): 주간 테마·상승원인은 AI 산출물이라 여기서 바로 만들 수 없다.
+    # 일간(뉴스분석 → 분석결과 작성 → 저장분석이 카드 생성)과 같은 순서로 다음 단계를 안내한다.
+    if resolved is not None:
+        saturday = monday_of(resolved[1][0]) + timedelta(days=5)
+        print(f'다음 단계: Claude Code가 분석결과/주간분석결과_{week}.json(테마 6개·등락률 상위 20 상승원인)을 작성한 뒤 '
+              f'`python 주간분석.py --save {week}` → 웹앱 주간 핫한 테마 저장 + 망각/{saturday}/weekly/ 카드 생성')
+
 
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--save':
+        sys.exit(0 if save_weekly_analysis(sys.argv[2]) else 1)
     main()

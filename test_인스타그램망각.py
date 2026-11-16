@@ -99,6 +99,46 @@ class PastNews(unittest.TestCase):
     def test_no_material(self):
         self.assertIsNone(M.past_reason('계열 강세 속에 16.1% 급등했다. 당일 개별 재료는 확인되지 않았다.'))
 
+    def test_long_line_cut_at_connective(self):
+        line = M.past_reason('2분기 매출·영업이익이 전년 대비 크게 늘며 역대 최대 실적을 기록한 가운데 스마트 농기계·로봇 사업 기대감이 겹치며 산업용 로봇 테마 매수세가 유입')
+        self.assertEqual(line, '2분기 매출·영업이익이 전년 대비 크게 늘며 역대 최대 실적을 기록한 가운데 스마트 농기계·로봇 사업 기대감이 겹침')
+
+    def test_long_line_without_connective_stops_at_word(self):
+        line = M.shorten_line('가나다라마바 ' * 20)
+        self.assertLessEqual(len(line), M.NEWS_LINE_MAX)
+        self.assertTrue(line.endswith('가나다라마바…'))
+
+    def test_today_line_is_limited(self):
+        line = M.clean_reason('모회사 수주 소식과 업황 회복 기대가 함께 부각되며 데이터센터 전력 설비 투자 확대 수혜주로 꼽힌 데다 '
+                              '해외 고객사 다변화 전망까지 더해지며 상승세를 이어 가는 흐름이 강하게 나타나는 모습이다')
+        self.assertLessEqual(len(line), M.NEWS_LINE_MAX)
+
+
+class ThemeBoard(unittest.TestCase):
+    THEMES = [{'테마': '항공', '주요종목': '가(+1.0%), 나(+30.0%), 다(+5.0%), 라(+9.0%)', '핵심재료': '재료'},
+              {'테마': '빈칸', '주요종목': '', '핵심재료': '재료'}]
+
+    def test_top_three_by_raw_rate(self):
+        raw = {'vol': [{'name': '나', 'changeRate': 29.95}], 'rate': [{'name': '라', 'changeRate': 9.04}]}
+        board = M.theme_board(self.THEMES, raw)
+        self.assertEqual(len(board), 1)
+        self.assertEqual([(s['name'], s['change_rate']) for s in board[0]['stocks']], [('나', 29.95), ('라', 9.04), ('다', 5.0)])
+
+    def test_feed_material_overrides_web_material(self):
+        themes = [dict(self.THEMES[0], 피드재료='짧은 재료'), self.THEMES[0]]
+        self.assertEqual([b['material'] for b in M.theme_board(themes, {})], ['짧은 재료', '재료'])
+
+    def test_today_has_six_slides_and_board_second(self):
+        rows = [{'rank': i + 1, 'name': f'종목{i}', 'change_rate': 1.0, 'market': 'KOSPI', 'trading_value_million': 100,
+                 'news_kind': None, 'news_line': '뉴스'} for i in range(20)]
+        indices = {k: {'name': k, 'close': 1.0, 'change_rate': 0.1} for k in ('kospi', 'kosdaq')}
+        post = {'rows': rows, 'date': '2026-11-10', 'indices': indices, 'rank_scope': '범위',
+                'theme_board': M.theme_board(self.THEMES, {})}
+        slides = M.today_slides(post, 'manggak')
+        self.assertEqual(len(slides), 6)
+        self.assertIn('핫한 테마', slides[1])
+        self.assertNotIn('겹쳐서 보인 재료', ''.join(slides))
+
 
 class Dates(unittest.TestCase):
     DAYS = ['2026-02-27', '2026-05-08', '2026-08-07', '2026-11-09']
@@ -174,6 +214,25 @@ class Publish(unittest.TestCase):
                 self.assertEqual(s['manggak|2026-11-09|today']['status'], 'upload_pending')
                 self.assertEqual(s['manggak|2026-11-09|m3']['status'], 'published')
                 self.assertEqual(s['manggak|2026-11-09|m6']['status'], 'review_required')
+
+
+class Weekly(unittest.TestCase):
+    def test_saturday_maps_to_week(self):
+        self.assertEqual(M.week_of_saturday('2026-11-14'), ('2026-W46', '2026-11-09', '2026-11-13'))
+
+    def test_non_saturday_rejected(self):
+        with self.assertRaises(SystemExit):
+            M.week_of_saturday('2026-11-13')
+
+    def test_analysis_rules(self):
+        theme = {'테마': 'AI기판/PCB', '주요종목': '티엘비(+65.5%)', '핵심재료': '기판 수요'}
+        ok = {'테마': [dict(theme) for _ in range(6)], '등락률': [{'종목명': '티엘비', '상승원인': '기판 수요'}]}
+        issues = []
+        M.check_weekly_analysis(ok, ['티엘비'], issues)
+        self.assertEqual(issues, [])
+        bad = {'테마': [dict(theme, 핵심재료='가' * 51)], '등락률': []}
+        M.check_weekly_analysis(bad, ['티엘비'], issues)
+        self.assertEqual(len(issues), 3)  # 테마 개수, 핵심재료 길이, 상승원인 누락
 
 
 class Config(unittest.TestCase):
