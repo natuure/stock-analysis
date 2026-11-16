@@ -281,6 +281,15 @@ def main():
     # 일간 쇼츠(9:16) 카드는 자동 생성 안 함(2026-10-03 사용자 요청) — 필요하면 수동으로
     # `python 유튜브카드.py [date] --shorts` 실행.
 
+    # run()은 거래일이 아니거나 지수가 미확정이면 SystemExit을 던지므로 함께 잡는다.
+    try:
+        import 인스타그램망각
+        report = 인스타그램망각.run(date)
+        statuses = ', '.join(f"{post}={info['status']}" for post, info in report['posts'].items())
+        print(f'망각 인스타 카드: {statuses} — {os.path.join(인스타그램망각.OUTPUT_ROOT, date)}')
+    except (Exception, SystemExit) as e:
+        print(f'경고: 망각 인스타 카드 생성 실패({e}) — MongoDB 저장/digest는 정상 완료됨.')
+
 
 if __name__ == '__main__':
     main()

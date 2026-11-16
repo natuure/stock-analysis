@@ -95,7 +95,7 @@ function VolTable({ vol, sort, onSort, dateISO, cardWidth, onJumpToStock, showHi
   );
 }
 
-function RateTable({ rate, sort, onSort, dateISO, cardWidth, onJumpToStock, showHigh60Rate, showCategory }) {
+function RateTable({ rate, sort, onSort, dateISO, cardWidth, onJumpToStock, showHigh60Rate, showCategory, showUpperLimit }) {
   const [expandedCode, setExpandedCode] = useState(null);
   useEffect(() => { setExpandedCode(null); }, [rate]);
   const toggleRow = (code) => setExpandedCode(c => c === code ? null : code);
@@ -130,7 +130,7 @@ function RateTable({ rate, sort, onSort, dateISO, cardWidth, onJumpToStock, show
       <tbody>
         {sorted.map(s => (
           <Fragment key={s.code}>
-            <tr className={s.isUpperLimit ? 'limit-up' : ''} onClick={() => toggleRow(s.code)}>
+            <tr className={showUpperLimit && s.isUpperLimit ? 'limit-up' : ''} onClick={() => toggleRow(s.code)}>
               <td>{s.rank}</td>
               <td>{s.name}<span className="td-code">{s.code}</span></td>
               <td>{fmtN(s.price)}</td>
@@ -161,7 +161,8 @@ function RateTable({ rate, sort, onSort, dateISO, cardWidth, onJumpToStock, show
   );
 }
 
-export default function Tables({ vol, rate, sortV, sortR, tab, onSort, onTab, dateISO, onJumpToStock, showHigh60Rate = true, showCategory = false }) {
+export default function Tables({ vol, rate, sortV, sortR, tab, onSort, onTab, dateISO, onJumpToStock, showHigh60Rate = true, showCategory = false, showUpperLimit = true }) {
+  // showUpperLimit: 주간뷰는 false — 주중 상한가 표시가 필요 없다는 사용자 결정(2026-11-16)
   const [cardRefV, cardWidthV] = useCardWidth();
   const [cardRefR, cardWidthR] = useCardWidth();
   return (
@@ -177,7 +178,7 @@ export default function Tables({ vol, rate, sortV, sortR, tab, onSort, onTab, da
         </div>
         <div className={`tbl-card${tab === 'v' ? ' mobile-hidden' : ''}`} ref={cardRefR}>
           <div className="tbl-head"><div className="tbl-head-title">등락률 상위 50위 <span className="tbl-head-note">(거래대금 300억 이상)</span></div></div>
-          <div className="tbl-wrap"><RateTable rate={rate} sort={sortR} onSort={onSort} dateISO={dateISO} cardWidth={cardWidthR} onJumpToStock={onJumpToStock} showHigh60Rate={showHigh60Rate} showCategory={showCategory} /></div>
+          <div className="tbl-wrap"><RateTable rate={rate} sort={sortR} onSort={onSort} dateISO={dateISO} cardWidth={cardWidthR} onJumpToStock={onJumpToStock} showHigh60Rate={showHigh60Rate} showCategory={showCategory} showUpperLimit={showUpperLimit} /></div>
         </div>
       </div>
     </>

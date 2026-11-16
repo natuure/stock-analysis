@@ -3,7 +3,7 @@ import Header from './components/Header';
 import TopTabs from './components/TopTabs';
 import Calendar from './components/Calendar';
 import IndexSummary from './components/IndexSummary';
-import Analysis, { CategoryPieCarousel } from './components/Analysis';
+import Analysis, { CategoryPieCarousel, ThemeTable } from './components/Analysis';
 import Tables from './components/Tables';
 import StockAnalysis from './components/StockAnalysis';
 import EtfRankTable from './components/EtfRankTable';
@@ -187,8 +187,8 @@ export default function App() {
               if (valid) {
                 fetch(`/api/getData?week=${weekKey}`)
                   .then(r => r.json())
-                  .then(({ vol, rate, etfRank }) => {
-                    if (vol && rate) setWeekVolRate({ vol, rate, etfRank });
+                  .then(({ vol, rate, etfRank, analysis }) => {
+                    if (vol && rate) setWeekVolRate({ vol, rate, etfRank, themes: analysis?.테마 });
                   })
                   .catch(() => {});
               }
@@ -220,6 +220,8 @@ export default function App() {
           )}
           {weekData && weekVolRate && (
             <main>
+              {/* 일간처럼 맨 위에 핫한 테마 6개(2026-11-16). 주간분석결과를 --save 하기 전 주차는 표가 숨겨진다. */}
+              <ThemeTable themes={weekVolRate.themes} />
               <CategoryPieCarousel
                 vol={weekVolRate.vol} rate={weekVolRate.rate}
                 aiAnalysis={{
@@ -244,6 +246,7 @@ export default function App() {
                 onJumpToStock={jumpToStockAnalysis}
                 showHigh60Rate={false}
                 showCategory
+                showUpperLimit={false}
               />
             </main>
           )}
