@@ -3,13 +3,14 @@
 ## 화면 구성 (현재, 위에서 아래 순서)
 
 ### 상단 탭 (App.jsx의 `topTab` 상태, TopTabs.jsx)
-- `app-top`(Header+TopTabs를 함께 감싸는 sticky 영역) 안에 4개 탭
+- `app-top`(Header+TopTabs를 함께 감싸는 sticky 영역) 안에 5개 탭
   1. **주식 거래대금·등락률 분석** — 기존 화면 전체(Calendar~Tables)
   2. **종목 분석** — `StockAnalysis.jsx`, 아래 절 참고
   3. **RS랭킹**(`key: 'rsRanking'`, 2026-07-11 "차트분석"에서 이름 변경) — `RsRankingView.jsx`,
      아래 절 참고
   4. **종목스크리닝**(`key: 'screener'`, 2026-10-31 "조건 검색"에서 이름 변경) — `ScreeningView.jsx`,
      아래 절 참고
+  5. **실적 스크리닝**(`key: 'earnings'`, 2026-11-21 도입) — `EarningsScreeningView.jsx`, 아래 절 참고
 - 탭 전환은 클라이언트 상태로만 처리 (URL 라우팅 없음, react-router 미사용)
 
 ### ScreeningView.jsx (2026-10-31 도입)
@@ -46,6 +47,26 @@
 - 기간 헤더 클릭: 그 기간 값 순 → 증감률 순(ROE는 건너뜀) → 기본(시총순). 종목 헤더 클릭은 기본 순. 칸에 마우스를 올리면 금액·전년 값 `title`.
 - 표는 세로 560px + 가로 스크롤, 헤더 행·종목 열 sticky. 앱 공통 거래대금 표의 전역 `thead th`/`tbody td:nth-child(2)` 규칙(2번째 열 왼쪽
   정렬·굵게, 행 hover)이 그대로 먹어서 첫 기간 열만 왼쪽 정렬되던 걸 직접 확인 — `.scr-et-table` 아래에서 되돌린다. CSS는 `styles.css`의 `.scr-et-*`.
+
+### EarningsScreeningView.jsx (2026-11-21 도입 — "실적 스크리닝" 탭)
+- 자체적으로 `/api/getEarningsScreening` fetch(`stock_fin_summary/latest`, [DATA_PIPELINE.md](DATA_PIPELINE.md) "전종목실적.py" 절).
+  종목별 `q`/`a` 배열을 `histCols`로 객체화해 `{code, name, market, marcap, 카테고리, fin: {hist: {quarter, annual}}}` 모양으로
+  만든다 — EarningsTable이 받는 모양과 같아 그대로 넘길 수 있다. 지표·합계는 전부 여기서 계산(필터와 같이 바뀌어야 해서).
+- **기준 기간**(기본 최근 분기, 사용자 지정): 최근 분기 = 종목별 최신 분기 / 최근 4분기 합 = 연속된 최근 4개 분기 합(전년 값도
+  4개 분기 전년 동기 합, 연속이 아니면 그 종목은 "보고서 없음") / 최근 연간 = 최신 사업보고서. ROE = 순이익 ÷ 기말 자본(연환산 없음).
+  최신 분기가 대다수(예: 2026 3Q)와 다른 종목은 종목명 아래에 그 분기를 표시.
+- 필터: 시장(전체/코스피/코스닥), "매출 100억 이상만"(선택 기준 기간 매출), 테마 칩(31개 카테고리, 종목 수 표시 — 모바일은 가로 스크롤).
+  시장·매출 필터는 요약표와 순위표 모두에, 테마·검색은 순위표에만 적용.
+- ① 테마별 요약표: 전체 행 + 테마 행(`기타`는 맨 아래), 열 클릭 정렬(기본 영업이익 합). 합계는 값 있는 종목만, YoY·영업이익률은
+  당기·전년(매출·영업이익)이 둘 다 있는 종목만 합산. 행 클릭 = 테마 선택/해제.
+- ② 종목 순위표: 열 클릭 = 큰 순 → 작은 순 토글(기본 영업이익 큰 순), 값 없는 종목은 방향과 무관하게 맨 아래, YoY는 EarningsTable과
+  같은 정렬 키(흑전 > 증가율 > 적전 > 적지). 50행씩 "더 보기". **종목 행을 누르면 그 아래에 최근 8개 분기 표가 펼쳐짐**(사용자 지정 —
+  종목 분석 탭으로 이동하지 않음, 행 = 매출·영업이익·영업이익률·순이익·ROE, 색은 EarningsTable의 `cellStyle` 재사용).
+  **영업이익률이 100%를 넘는 종목은 "100%↑"로 표시하고 이익률 정렬에서 맨 아래로**(`MARGIN_CAP`) — SK스퀘어처럼 지분법이익이
+  영업이익에 잡히는 지주형 회사가 2,605%로 1위를 차지하던 걸 로컬 미리보기에서 확인하고 추가.
+- ③ 테마를 고르면 그 테마 종목으로 `EarningsTable`(분기 탭 기본 — `defaultKind` prop 추가) 히트맵.
+- EarningsTable에서 `fmtAmt`/`yoyOf`/`cellStyle`/`UP_BG`/`DOWN_BG`/`stepOf`를 export해 같은 색·표기를 쓴다. 표는 `.scr-et-table`
+  (전역 표 규칙 되돌림, sticky 헤더·종목 열) 위에 `.es-*` 차이만 얹음(`styles.css` 맨 끝 "실적 스크리닝 탭" 블록).
 
 ### StockAnalysis.jsx (2026-06-24 도입, 2026-06-25 종목 검색 + 손익계산서·재무상태표 연동 추가)
 - "종목 분석" 탭의 내용. 맨 위에 종목명 검색창(`.stock-search`, `<input list=>` + `<datalist>`로

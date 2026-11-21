@@ -18,14 +18,14 @@ const METRICS = [
   { key: 'roe', label: 'ROE' },
 ];
 // 증감률 색 구간(%) — 양쪽 3단계씩. 흑자전환은 가장 진한 빨강, 적자전환은 가장 진한 파랑.
-const UP_BG = ['#fde4e6', '#f9b4ba', '#f47c86'];
-const DOWN_BG = ['#e3eefe', '#b3d0fb', '#7aaef8'];
+export const UP_BG = ['#fde4e6', '#f9b4ba', '#f47c86'];
+export const DOWN_BG = ['#e3eefe', '#b3d0fb', '#7aaef8'];
 const STEPS = [20, 50];
-const stepOf = (absPct) => STEPS.filter(s => absPct >= s).length;
+export const stepOf = (absPct) => STEPS.filter(s => absPct >= s).length;
 const OTHER = '기타';
 
 // 억원 → "1,234" / "1.2조"(1조 이상). 표 안이라 단위 '억'은 헤더에만 적는다.
-function fmtAmt(v) {
+export function fmtAmt(v) {
   if (v == null) return '–';
   if (Math.abs(v) >= 10000) return `${(v / 10000).toFixed(1)}조`;
   return v.toLocaleString();
@@ -33,7 +33,7 @@ function fmtAmt(v) {
 const fmtEok = (v) => (v == null ? '-' : `${v.toLocaleString()}억`);
 
 // 금액 지표의 전년(동기) 대비 변화. pct는 전년 > 0일 때만, 부호가 바뀌거나 둘 다 적자면 tag로.
-function yoyOf(cur, prev) {
+export function yoyOf(cur, prev) {
   if (cur == null || prev == null) return null;
   if (prev > 0 && cur > 0) return { pct: (cur - prev) / prev * 100 };
   if (prev <= 0 && cur > 0) return { tag: '흑전' };
@@ -41,7 +41,7 @@ function yoyOf(cur, prev) {
   return { tag: '적지' };
 }
 
-function cellStyle(metric, kind, p) {
+export function cellStyle(metric, kind, p) {
   if (!p) return null;
   if (metric === 'roe') {
     if (p.roe == null) return null;
@@ -90,8 +90,8 @@ function cellTitle(name, period, metric, p) {
   return `${name} ${period} ${label} ${fmtEok(cur)} (전년${period.includes('Q') ? ' 동기' : ''} ${fmtEok(prev)}${yTxt})`;
 }
 
-export default function EarningsTable({ stocks }) {
-  const [kind, setKind] = useState('annual');
+export default function EarningsTable({ stocks, defaultKind = 'annual' }) {
+  const [kind, setKind] = useState(defaultKind);
   const [metric, setMetric] = useState('opIncome');
   const [cat, setCat] = useState('all');
   const [sort, setSort] = useState(null); // { period, by: 'value' | 'yoy' } — null이면 시총순(원본 순서)

@@ -695,3 +695,54 @@ td.scr-et-name span { display: block; font-size: 10px; color: var(--c-muted); }
   .scr-et-table td { min-width: 58px; padding: 5px 6px; }
   .scr-et-unit { margin-left: 0; width: 100%; }
 }
+
+/* ── 실적 스크리닝 탭 (EarningsScreeningView.jsx, 2026-11-21) ─────────────
+   표는 종목스크리닝 실적 비교표의 .scr-et-table(전역 표 규칙 되돌림·sticky 헤더/종목 열)을 그대로 쓰고 차이만 둔다. */
+.es-controls { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding: 14px 16px; }
+.es-control-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.es-control-label { flex: 0 0 56px; font-size: 12px; font-weight: 700; color: var(--c-muted); }
+.es-chips-row { align-items: flex-start; }
+.es-chips { flex: 1; display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.es-check { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: 12px; font-weight: 600; color: var(--c-body); cursor: pointer; }
+.es-hint { margin-left: 8px; font-size: 11px; font-weight: 400; color: var(--c-muted); }
+.es-note { margin-top: 8px; font-size: 11px; color: var(--c-muted); }
+.es-wrap { max-height: 520px; }
+.es-rank-wrap { max-height: 640px; }
+.es-table td { min-width: 84px; }
+.es-table tbody tr.es-click { cursor: pointer; }
+.es-table tbody tr.es-click:hover td { background-color: #f9fafb; }
+.es-table tbody tr.es-click:hover td.scr-et-name { background: #f9fafb; }
+.es-table tbody tr.es-selected td, .es-table tbody tr.es-selected td.scr-et-name { background-color: #e8f3ff; }
+.es-table tr.es-total td { font-weight: 700; background: var(--c-surface); }
+.es-table tr.es-total td.scr-et-name { background: var(--c-surface); }
+.es-rank { display: inline-block; min-width: 26px; font-style: normal; font-size: 11px; font-weight: 600; color: var(--c-muted); }
+.es-up { color: var(--c-up); font-weight: 600; }
+.es-down { color: var(--c-down); }
+.es-muted { color: var(--c-muted); }
+.es-table td.es-na { text-align: center; font-size: 11px; }
+.es-search-row { display: flex; align-items: center; gap: 8px; }
+.es-search { flex: 0 1 240px; padding: 7px 10px; border: 1px solid var(--c-border); border-radius: var(--r-sm); font: inherit; font-size: 13px; color: var(--c-heading); background: var(--c-bg); }
+.es-more { display: block; width: 100%; margin-top: 10px; padding: 10px; border-radius: var(--r-sm); font-size: 13px; font-weight: 600; color: var(--c-primary); background: #e8f3ff; }
+.es-table tbody tr.es-detail-row td { padding: 0; background: var(--c-surface); text-align: left; cursor: default; }
+.es-detail { position: sticky; left: 0; max-width: calc(100vw - 72px); padding: 10px 12px 12px; overflow-x: auto; }
+.es-detail-table { border-collapse: collapse; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; background: var(--c-bg); }
+.es-detail-table th, .es-detail-table td { padding: 5px 9px; border: 1px solid var(--c-border); text-align: right; color: var(--c-heading); font-weight: 400; position: static; }
+.es-detail-table thead th { font-size: 11px; font-weight: 700; color: var(--c-muted); text-align: center; background: var(--c-bg); }
+.es-detail-table tbody th { font-size: 11px; font-weight: 700; color: var(--c-muted); text-align: left; background: var(--c-bg); }
+.es-detail-table tbody tr { cursor: default; }
+.es-detail-table tbody tr:hover { background: transparent; }
+.es-detail-note { margin-top: 6px; font-size: 10px; color: var(--c-muted); white-space: normal; }
+.es-detail-empty { padding: 12px; font-size: 12px; color: var(--c-muted); }
+@media (max-width: 767px) {
+  .es-controls { padding: 12px; }
+  .es-control-label { flex-basis: 100%; }
+  .es-check { margin-left: 0; }
+  .es-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+  .es-chips .scr-chip-btn { flex: 0 0 auto; }
+  .es-hint { display: block; margin: 2px 0 0; }
+  .es-table td { min-width: 64px; }
+  .es-search { flex: 1; }
+  .es-detail { max-width: calc(100vw - 40px); }
+}
+.es-table th { text-transform: none; }
+.es-detail-note { position: sticky; left: 0; max-width: calc(100vw - 96px); }
