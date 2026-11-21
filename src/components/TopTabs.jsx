@@ -3,6 +3,7 @@ const TABS = [
   { key: 'stock',    label: '종목 분석' },
   { key: 'rsRanking', label: 'RS랭킹' },
   { key: 'screener', label: '종목스크리닝' },
+  { key: 'earnings', label: '실적 스크리닝' },
 ];
 
 export default function TopTabs({ active, onChange }) {
