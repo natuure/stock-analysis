@@ -162,7 +162,8 @@ python 뉴스분석.py 261001   # 자정을 넘겨 실행해 "오늘"이 하루 
 > `NAVER_CLIENT_ID`/`NAVER_CLIENT_SECRET`을 그대로 씀)로 바꿔야 인증된다 — 응답 JSON
 > 구조(`items`/`title`/`description`/`pubDate`)는 동일. `뉴스분석._call_naver()`와
 > `백필_뉴스분석.py`의 `guarded_call_naver()` 둘 다 이 방식으로 수정함(2026-08-27).
-> `api/analyzeStocks.js`도 옛 엔드포인트를 쓰지만 문서상 미사용 코드라 수정 대상에서 제외.
+> `api/analyzeStocks.js`(문서상 미사용 코드)도 2026-11-29에 같은 HUB 엔드포인트·헤더로 바꿈 —
+> 이제 이 프로젝트에 옛 `openapi.naver.com` 호출은 남아 있지 않다.
 
 > ⚠️ **장 마감 직후가 아니라 그날 이른 시각(FDR/KIS 당일 데이터가 아직 갱신되기 전)에
 > 실행하면, 조용히 전날 데이터를 그날 것으로 잘못 저장하는 사고가 날 수 있다**

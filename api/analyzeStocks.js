@@ -13,13 +13,15 @@ function fetchNaverNews(stockName) {
     if (!clientId || !clientSecret) return resolve([]);
 
     const query = encodeURIComponent(`${stockName} 특징주 -리딩방 -카톡방 -추천`);
+    // NAVER API HUB(2026-08-27 통합) 엔드포인트·헤더 — 옛 openapi.naver.com +
+    // X-Naver-Client-* 방식은 HUB 키로는 401. 뉴스분석._call_naver()와 동일.
     const options = {
-      hostname: 'openapi.naver.com',
-      path: `/v1/search/news.json?query=${query}&display=10&sort=date&start=1`,
+      hostname: 'naverapihub.apigw.ntruss.com',
+      path: `/search/v1/news?query=${query}&display=10&sort=date&start=1`,
       method: 'GET',
       headers: {
-        'X-Naver-Client-Id': clientId,
-        'X-Naver-Client-Secret': clientSecret,
+        'X-NCP-APIGW-API-KEY-ID': clientId,
+        'X-NCP-APIGW-API-KEY': clientSecret,
       },
     };
 
