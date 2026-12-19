@@ -22,7 +22,10 @@ module.exports = async (req, res) => {
 
   try {
     const db = await getDb();
-    const doc = await db.collection('stock_fin_summary').findOne({ _id: 'latest' });
+    // ?view=valuation → "PER,PBR" 탭(2026-12-19 도입, PER밴드.py --summary가 만드는 stock_valuation_summary/latest).
+    // Vercel Hobby 함수 12개 제한 때문에 새 파일 대신 이 함수에 붙였다.
+    const coll = req.query && req.query.view === 'valuation' ? 'stock_valuation_summary' : 'stock_fin_summary';
+    const doc = await db.collection(coll).findOne({ _id: 'latest' });
     if (!doc) return res.json({ summary: null });
     res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=86400');
     return res.json({ summary: doc });

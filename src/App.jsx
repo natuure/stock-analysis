@@ -10,6 +10,7 @@ import EtfRankTable from './components/EtfRankTable';
 import RsRankingView from './components/RsRankingView';
 import ScreeningView from './components/ScreeningView';
 import EarningsScreeningView from './components/EarningsScreeningView';
+import ValuationView from './components/ValuationView';
 import {
   dateToISO, CACHE_VERSION,
   saveAnalysisToStorage, loadAnalysisFromStorage,
@@ -301,6 +302,7 @@ export default function App() {
       {topTab === 'rsRanking' && <RsRankingView />}
       {topTab === 'screener' && <ScreeningView />}
       {topTab === 'earnings' && <EarningsScreeningView />}
+      {topTab === 'valuation' && <ValuationView />}
     </div>
   );
 }

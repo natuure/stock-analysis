@@ -28,6 +28,7 @@
 | 화면/컴포넌트 구성(Tables·Analysis·StockChartPanel·IndexSummary·StockAnalysis·CompanyOverviewView·ScreeningView), 디자인 토큰, 반응형 규칙 | [FRONTEND.md](FRONTEND.md) |
 | 종목스크리닝 탭/`종목스크리닝.py`/`/종목스크리닝` 스킬(주 1회 저장, 주차 규칙, stock_screening 컬렉션) | [DATA_PIPELINE.md](DATA_PIPELINE.md) "종목스크리닝.py" 절 |
 | 전 종목(시총 1,000억↑) DART 실적 일괄 수집 `전종목실적.py`(이틀 분할, stock_fin 컬렉션) + "실적 스크리닝" 탭 데이터(`--summary` → stock_fin_summary) | [DATA_PIPELINE.md](DATA_PIPELINE.md) "전종목실적.py" 절, 화면은 [FRONTEND.md](FRONTEND.md) "EarningsScreeningView.jsx" 절 |
+| "PER,PBR" 탭 — 현재 PER·PBR vs 최근 4년 범위(`PER밴드.py`, 시가총액 기준, 주 1회 수동, stock_valuation 컬렉션) | [DATA_PIPELINE.md](DATA_PIPELINE.md) "PER밴드.py" 절, 화면은 [FRONTEND.md](FRONTEND.md) "ValuationView.jsx" 절 |
 | "이거 왜 이렇게 동작하지?" 같은 질문에 대한 빠른 답(의도된 동작 vs 과거 버그) | [FAQ.md](FAQ.md) |
 | 과거에 제거되거나 대체된 기능 이력 | [HISTORY.md](HISTORY.md) |
 | Naver 뉴스 검색 쿼리 패턴 | [AI검색.md](AI검색.md) |

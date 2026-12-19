@@ -858,6 +858,42 @@ python 전종목실적.py --status           # 진행 현황
      동일한 이유)을 JS `parseWeekKey()`로 동일하게 우회. 그 주 계산 대상에서 아예 빠진
      경우(신규상장 등)는 `rsScore: null`로 표시.
   2. **최근 15거래일 등락률 상위 50 등장**: `stock_data` 컬렉션에서 `_id` 내림차순 최신
+### PER밴드.py (2026-12-19 도입, "PER,PBR" 탭 — 사용자 요청 "인스타그램(주식은밥입니다)의 과거 4년 PER·PBR 비교와 같은 방식으로")
+```bash
+python PER밴드.py --weekly        # 주 1회(수동): 안 받은 종목만 DART 수집 → 요약 재계산 (아래 두 단계를 차례로)
+python PER밴드.py --collect       # DART 수집만 → stock_valuation (이미 status ok인 종목은 건너뜀, --refetch로 다시)
+python PER밴드.py --summary       # KRX 스냅샷 시가총액으로 밴드 계산 → stock_valuation_summary/latest
+python PER밴드.py --status        # 옵션: --limit N, --max-calls N(기본 9500), --refetch, --dry-run
+```
+- **대상**: `전종목실적_universe.json` 그대로(실적 스크리닝 탭과 같은 종목). DART 호출 래퍼(`Dart` — 호출 수 상한·
+  status 020/010/011/012/901 즉시 중단), `CORP_OVERRIDES`, Mongo 연결은 `전종목실적.py`에서 import해 쓴다.
+- **계산 기준 = 시가총액 기준**(2026-12-19 사용자 결정). 인스타그램 054의 C11은 "수정 종가 ÷ 주당순이익", PBR은 "종가 ÷
+  (지배자본 ÷ 유통주식수)"인데, 여기서는 전 종목에 액면분할·무상증자·감자 보정을 하지 않으려고 **시가총액 ÷ 지배주주 순이익·
+  자본**으로 한다(현재 PER은 C08과 같은 정의). 자사주가 시가총액에 포함되므로 자사주 10% 회사는 주당 기준보다 약 11% 높게 나온다.
+  - 기준 연도 A = 가장 최근 사업보고서 연도(올해−1, 없으면 올해−2), 밴드 = A−3 ~ A 4개년
+  - 연도별 PER 저점·고점 = 그해 일별 시가총액 최저·최고 ÷ 그해 지배주주 순이익(적자 연도는 없음)
+  - 연도별 PBR 저점·고점 = 그해 시가총액 최저·최고 ÷ 그해 말 지배주주 자본
+  - 현재 PER = 최신 시가총액 ÷ 최근 4개 분기 순이익 = A년 연간 + (A+1)년 최신 분기 누적(`thstrm_add_amount`) − 전년 같은 기간
+    누적(`frmtrm_add_amount`; 1Q는 add가 빈 회사가 있어 `thstrm_amount`/`frmtrm_q_amount` 폴백). A+1년 분기보고서가 없으면 A년 연간.
+  - 현재 PBR = 최신 시가총액 ÷ 최신 분기말 지배주주 자본(없으면 A년 말)
+  - 4년 범위 = 연도별 저점 중 최저 ~ 고점 중 최고(PER은 흑자 연도만). **값이 있는 연도가 2개 이상일 때만** 범위·위치 계산.
+  - 위치(%) = (현재 − 4년 최저) ÷ (4년 최고 − 4년 최저) × 100, 반올림 정수 — 0 미만·100 초과 그대로 둔다.
+- **DART 수집(종목당 약 3회)**: 사업보고서 A(A·A−1년 값) + A−2(A−2·A−3년; 없으면 A−1·A−3 보고서로 채움) + A+1년 분기보고서
+  (3Q→반기→1Q 중 처음 있는 것). 각 보고서 연결(CFS) 우선, 없으면 별도(OFS). 그해 자기 보고서의 당기 값을 쓰고, 다음 해 보고서의
+  전기 값은 빈칸만 채운다.
+  - 계정: `account_id` `ifrs-full_ProfitLossAttributableToOwnersOfParent`(IS→CIS) / `ifrs-full_EquityAttributableToOwnersOfParent`
+    (BS) 우선, 다음 `종목스크리닝.py`의 `NET_INCOME_FALLBACK`/`PARENT_EQUITY_NAMES` 계정명, 지배 귀속 줄이 없으면 전체 순이익
+    (`ifrs-full_ProfitLoss`·`NET_INCOME_NAMES`)·자본총계(이 경우 `notes`에 "지배귀속 없음→전체"). SCE(자본변동표)도 같은 id를 써서
+    sj_div를 IS/CIS·BS로 제한한다.
+  - 2026-12-19 삼성전자 검증: 2025 지배순이익 44.26조, 2026 3Q 누적 193.58조, 전년 3Q 누적 24.97조 → 최근 4분기 212.87조.
+- **시가총액**: 주식자동매매 `krx_daily_market_snapshot.pkl`(`/종목서칭`이 매주 갱신)의 `marketcap`(원, 0은 거래정지로 보고 제외).
+  상장 전 연도는 그해 행이 없어 빠진다. 현재 시가총액 = 스냅샷 마지막 유효 거래일(`capDate`).
+- **갱신(주 1회 수동)**: `/종목서칭`으로 스냅샷을 갱신한 뒤 `--weekly`. 분기·사업보고서 제출 기한(5/15·8/14·11/14·3/31)이 지난 뒤
+  첫 실행은 `--weekly --refetch`(새 분기 누적·새 사업연도 반영, 약 3,500회 호출). 카테고리 없는 종목은 `기타`(실적 스크리닝과 같음).
+- 한계: 결산월이 12월이 아닌 회사는 연도·분기 대응이 어긋날 수 있다. 순이익이 아주 작은 해는 PER이 수백~수천 배로 나와
+  4년 범위를 크게 넓힌다(위치가 0% 쪽으로 몰림) — 화면에서 연도별 값을 펼쳐 확인.
+- 웹앱: "PER,PBR" 탭([FRONTEND.md](FRONTEND.md) "ValuationView.jsx" 절), API는 `/api/getEarningsScreening?view=valuation`.
+
      15개 문서(=실제 데이터가 있는 거래일만이라 자연스럽게 "최근 15거래일"이 됨)를 가져와
      각 문서의 `rate` 배열에 이 종목 `code`가 있는지 확인 — 등장 횟수(count)와 등장 날짜
      (dates, 그 문서들의 `_id`) 반환.

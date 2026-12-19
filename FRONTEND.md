@@ -11,6 +11,7 @@
   4. **종목스크리닝**(`key: 'screener'`, 2026-10-31 "조건 검색"에서 이름 변경) — `ScreeningView.jsx`,
      아래 절 참고
   5. **실적 스크리닝**(`key: 'earnings'`, 2026-11-21 도입) — `EarningsScreeningView.jsx`, 아래 절 참고
+  6. **PER,PBR**(`key: 'valuation'`, 2026-12-19 도입) — `ValuationView.jsx`, 아래 절 참고
 - 탭 전환은 클라이언트 상태로만 처리 (URL 라우팅 없음, react-router 미사용)
 
 ### ScreeningView.jsx (2026-10-31 도입)
@@ -67,6 +68,17 @@
 - ③ 테마를 고르면 그 테마 종목으로 `EarningsTable`(분기 탭 기본 — `defaultKind` prop 추가) 히트맵.
 - EarningsTable에서 `fmtAmt`/`yoyOf`/`cellStyle`/`UP_BG`/`DOWN_BG`/`stepOf`를 export해 같은 색·표기를 쓴다. 표는 `.scr-et-table`
   (전역 표 규칙 되돌림, sticky 헤더·종목 열) 위에 `.es-*` 차이만 얹음(`styles.css` 맨 끝 "실적 스크리닝 탭" 블록).
+
+### ValuationView.jsx (2026-12-19 도입 — "PER,PBR" 탭)
+- 자체적으로 `/api/getEarningsScreening?view=valuation` fetch(`stock_valuation_summary/latest`, [DATA_PIPELINE.md](DATA_PIPELINE.md)
+  "PER밴드.py" 절). 위치·4년 범위는 Python이 계산해 두고 화면은 필터·정렬·중앙값만 계산한다.
+- 구성(실적 스크리닝과 같은 틀): 통계 카드 3개(수집 종목·비교 기간·시가총액 기준일) → 시장·"최근 4분기 흑자만"·32개 테마 칩 →
+  ① 테마별 위치(종목수, PER·PBR 위치 중앙값, PER·PBR 중앙값, PER 4년 최저 아래 종목 수 — 행 클릭 시 아래 표가 그 테마로)
+  ② 종목 표(시총·현재 PER·PER 4년 범위 막대·PER 위치·현재 PBR·PBR 막대·PBR 위치, 종목 클릭 시 연도별 순이익·PER·PBR 저점/고점 +
+  현재 행 펼침). 기본 정렬 = PER 위치 낮은 순, 위치·PER·PBR 열은 첫 클릭이 낮은 순(시총은 큰 순).
+- 범위 막대(`BandBar`): 회색 띠 = 4년 최저~최고, 점 = 현재. 현재가 범위 밖이면 축을 넓혀 띠 바깥에 점. 위치 색: 0% 미만 진한 파랑 배경,
+  ≤25% 연한 파랑, ≥75% 연한 빨강, 100% 초과 진한 빨강(싸면 파랑·비싸면 빨강). 적자면 PER 칸에 "적자".
+- CSS는 `.es-*` 위에 `.vb-*`만 얹음(`styles.css` 맨 끝 "PER,PBR 탭" 블록).
 
 ### StockAnalysis.jsx (2026-06-24 도입, 2026-06-25 종목 검색 + 손익계산서·재무상태표 연동 추가)
 - "종목 분석" 탭의 내용. 맨 위에 종목명 검색창(`.stock-search`, `<input list=>` + `<datalist>`로

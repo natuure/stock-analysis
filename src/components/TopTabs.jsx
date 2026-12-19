@@ -4,6 +4,7 @@ const TABS = [
   { key: 'rsRanking', label: 'RS랭킹' },
   { key: 'screener', label: '종목스크리닝' },
   { key: 'earnings', label: '실적 스크리닝' },
+  { key: 'valuation', label: 'PER,PBR' },
 ];
 
 export default function TopTabs({ active, onChange }) {
