@@ -746,3 +746,18 @@ td.scr-et-name span { display: block; font-size: 10px; color: var(--c-muted); }
 }
 .es-table th { text-transform: none; }
 .es-detail-note { position: sticky; left: 0; max-width: calc(100vw - 96px); }
+
+/* ── PER,PBR 탭(ValuationView.jsx, 2026-12-19) — es-* 표 위에 4년 범위 막대만 더함 ── */
+.vb-table td.vb-cell { min-width: 132px; padding-top: 6px; padding-bottom: 4px; }
+.vb-bar { width: 120px; margin: 0 auto; }
+.vb-track { position: relative; height: 8px; margin: 3px 4px 0; border-radius: 4px; background: #f2f4f6; }
+.vb-band { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: #c9cfd6; }
+.vb-dot { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+.vb-labels { display: flex; justify-content: space-between; margin-top: 2px; font-size: 10px; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+.vb-na { font-size: 11px; }
+.vb-strong { font-weight: 700; }
+.es-detail-table tr.vb-now td, .es-detail-table tr.vb-now th { font-weight: 700; background: #e8f3ff; text-align: center; }
+@media (max-width: 767px) {
+  .vb-table td.vb-cell { min-width: 108px; }
+  .vb-bar { width: 96px; }
+}
